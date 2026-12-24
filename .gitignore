@@ -1,0 +1,9 @@
+dist/
+testgame/
+obj/
+*.dll
+*.exp
+*.lib
+*.log
+__pycache__/
+readback.py
