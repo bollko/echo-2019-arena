@@ -8,6 +8,9 @@ or Meta.
 
 Only you see the changes. They change how the game looks, not how it plays.
 
+It installs straight into the normal, current Echo VR. You do not need a 2019 version of the game. If you do not like it,
+run `Uninstall.bat` and the game is back as it was.
+
 ## What is in it
 
 - The arena: walls, tubes, lighting, floating cubes, goals, launch barriers, score displays and rule panels
