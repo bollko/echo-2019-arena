@@ -121,6 +121,7 @@ def main():
     for src, dst in todo: shutil.copyfile(src, dst)
     m.save(live)
     note.write_text(json.dumps({'packages': [first + i for i in range(len(layers))], 'md5': md5(live)}))
+    for n in set(old['packages']) - set(range(first, first + len(layers))) if old else (): package(n).unlink(missing_ok=True)
     print(f'\nInstalled: {" and ".join(layers)}. Run Uninstall.bat to take it out.')
 
 
