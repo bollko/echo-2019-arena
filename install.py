@@ -17,7 +17,16 @@ STOCK_PACKAGES = 3
 ARENA = 0x576ed3f8428ebc4b
 
 
+PLUGINS = ('EchoLobbies.dll', 'EchoLobbies.txt', 'EchoTrails.dll')
+# those files as 1.0.0 and 1.1.0 shipped them, for people to copy by hand: ours to replace and to delete
+EARLIER = {'3d62465777194497ca260137c9a1aa8fbc37d1adb9a6393eca2ab92818b5fb90', 'c9114dd5c338fa42d5b5e6680db9abc0221a13f39cc86b3eb4ef958af3fe9b87', 'ff76320d5d0427fd6704de2e4dc8679ac1da18e846013283b1f8aa464ebe9d1c',
+           '3117f25a4453ab39e68aafcb63f930bb2d081f5d1ebe6a79f7f03adc99eb9154', 'd539536b26e5c2db0cc0378d49af518ad18abdc8f6b3310d20b889ecc2794c24'}
+
+
 def stop(text): sys.exit(f'\n{text}\nNothing was changed.')
+
+
+def step(percent, text): print(f'@{percent} {text}', flush=True)      # the installer window shows these
 
 
 class Manifest:
@@ -86,6 +95,8 @@ def main():
     game = find_game(next((a for a in args if not a.startswith('--')), None))
     live = game / DATA / 'manifests' / NAME
     base, note = Path(f'{live}.before-2019-arena'), Path(f'{live}.2019-arena')
+    plugins, kept = game / 'bin/win10/plugins', game / 'bin/win10/2019-arena-backup'
+    sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     md5 = lambda p: hashlib.md5(p.read_bytes()).hexdigest()
     package = lambda n: game / DATA / 'packages' / f'{NAME}_{n}'
     print(f'Echo VR: {game}')
@@ -95,13 +106,21 @@ def main():
         stop('Another mod or an update changed the game\'s files after the 2019 arena went in.\nTake that mod out first (or use the launcher\'s "Repair game files" and delete ' + note.name + ').')
     if '--remove' in args:
         if not old: stop('The 2019 arena is not installed.')
+        step(30, 'Putting the game back')
         shutil.copy2(base, live)
         note.unlink()
         for n in old['packages']: package(n).unlink(missing_ok=True)
+        for f in PLUGINS:
+            if (kept / f).exists(): shutil.copy2(kept / f, plugins / f)
+            elif (plugins / f).exists() and ('folder' in old or sha(plugins / f) in EARLIER): (plugins / f).unlink()
+        if old.get('folder') and not any(plugins.iterdir()): plugins.rmdir()
+        shutil.rmtree(kept, ignore_errors=True)
         base.unlink()
         return print('\nThe 2019 arena is out; the game is as it was before.')
     layers = ['arena']
-    if (HERE / 'data/bodies.json').exists() and ('--bodies' in args or ('--ask' in args and input('Also use the 2019 character bodies? (y/n) ').strip().lower() == 'y')): layers.append('bodies')
+    if (HERE / 'data/bodies.json').exists() and '--bodies' in args: layers.append('bodies')
+    if not old and Path(f'{live}.2019-summer-lobby').exists(): stop('The summer lobby is installed. Take it out first, install the arena, then install the lobby again.')
+    step(5, 'Reading the game\'s file list')
     m = Manifest(base if old else live)
     if any(k[1] == ARENA and m.frames[struct.unpack_from('<I', m.rows[i], 16)[0]][0] >= STOCK_PACKAGES for k, i in m.at.items()):
         stop('Another mod already changes the arena. Take it out first.')
@@ -109,6 +128,7 @@ def main():
     if not old:
         for i in range(len(layers)):
             if package(first + i).exists(): stop(f'{package(first + i).name} already exists but the game does not use it. Move it away first.')
+    step(20, 'Checking the files')
     todo = []
     for name in layers:
         layer = json.loads((HERE / f'data/{name}.json').read_text())
@@ -118,11 +138,25 @@ def main():
         m.add_layer(layer)
     if shutil.disk_usage(game).free < 2 * sum(f.stat().st_size for f, _ in todo): stop('Not enough free disk space.')
     if not old: shutil.copy2(live, base)
+    folder = old['folder'] if old and 'folder' in old else not plugins.exists()
+    if not (old and 'folder' in old):                  # the first time this installer places the plugins itself
+        shutil.rmtree(kept, ignore_errors=True)
+        for f in PLUGINS:
+            if (plugins / f).exists() and sha(plugins / f) not in EARLIER:
+                kept.mkdir(exist_ok=True)
+                shutil.copy2(plugins / f, kept / f)
+    step(45, 'Copying files')
     for src, dst in todo: shutil.copyfile(src, dst)
+    plugins.mkdir(exist_ok=True)
+    table = plugins / 'EchoLobbies.txt'
+    lines = [x for x in table.read_text().splitlines() if x.split()[-1:] != ['always'] and not x.startswith('#')] if table.exists() else []
+    for f in PLUGINS: shutil.copyfile(HERE / 'plugins' / f, plugins / f)
+    if lines: table.write_text(table.read_text().rstrip('\n') + '\n' + '\n'.join(lines) + '\n')
+    step(75, 'Saving')
     m.save(live)
-    note.write_text(json.dumps({'packages': [first + i for i in range(len(layers))], 'md5': md5(live)}))
+    note.write_text(json.dumps({'packages': [first + i for i in range(len(layers))], 'md5': md5(live), 'bodies': 'bodies' in layers, 'folder': folder}))
     for n in set(old['packages']) - set(range(first, first + len(layers))) if old else (): package(n).unlink(missing_ok=True)
-    print(f'\nInstalled: {" and ".join(layers)}. Run Uninstall.bat to take it out.')
+    print(f'\nInstalled: {" and ".join(layers)}.')
 
 
 if __name__ == '__main__':

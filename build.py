@@ -1,7 +1,10 @@
-"""Builds dist/Echo2019Arena.zip from finished file sets (<type>/<name>):   build.py <version> <arena set> [<bodies add-on>]
+"""Builds dist/Echo2019Arena.exe from finished file sets (<type>/<name>):   build.py <version> <arena set> [<bodies add-on>]
+  build.py <version> --data <zip>     the same with the game data of an earlier release, unchanged
+
+trails/b.cmd, lobbies/b.cmd and setup/b.cmd come first.
 
 The sets themselves are not in this repository: they hold game data. No sponsor logos go into the release."""
-import glob, hashlib, importlib.util, json, struct, sys, zipfile
+import glob, hashlib, importlib.util, json, shutil, struct, sys, zipfile
 from pathlib import Path
 import zstandard
 HERE = Path(__file__).resolve().parent
@@ -41,17 +44,32 @@ def layer(name, files, out):
     print(name, len(files), 'files', len(pkg) >> 20, 'MB')
 
 
-if __name__ == '__main__':
+def program(payload):      # the window, the zip, its length and a mark (setup/setup.cs reads it from the end)
+    out = HERE / 'dist/Echo2019Arena.exe'
+    with open(out, 'wb') as f, open(payload, 'rb') as z:
+        f.write((HERE / 'setup/setup.exe').read_bytes()); shutil.copyfileobj(z, f, 1 << 24)
+        f.write(struct.pack('<Q', payload.stat().st_size) + b'ECHOARN1')
+    payload.unlink(); print(out, out.stat().st_size >> 20, 'MB', hashlib.sha256(out.read_bytes()).hexdigest())
+
+
+if __name__ == '__main__' and sys.argv[2] == '--data':
+    new = {'install.py': HERE / 'install.py', 'README.md': HERE / 'README.md', 'plugins/EchoLobbies.dll': HERE / 'lobbies/EchoLobbies.dll'}
+    with zipfile.ZipFile(sys.argv[3]) as old, zipfile.ZipFile(HERE / 'dist/payload.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+        for i in old.infolist():
+            if i.filename.endswith('.bat'): continue
+            z.writestr(i.filename, new[i.filename].read_bytes() if i.filename in new else sys.argv[1] if i.filename == 'VERSION' else old.read(i), i.compress_type)
+    program(HERE / 'dist/payload.zip')
+elif __name__ == '__main__':
     version, arena = sys.argv[1], read(sys.argv[2]); no_logos(arena)
     table = '# type name ours when\n'
     for t, n in KEEP:
         a = int.from_bytes(hashlib.blake2b(struct.pack('<QQ', t, n) + b'echolobbies', digest_size=8).digest(), 'little')
         arena[t, a] = arena[t, n]; table += f'{t:016x} {n:016x} {a:016x} always\n'
     (HERE / 'dist').mkdir(exist_ok=True)
-    with zipfile.ZipFile(HERE / 'dist/Echo2019Arena.zip', 'w', zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(HERE / 'dist/payload.zip', 'w', zipfile.ZIP_DEFLATED) as z:
         layer('arena', arena, z)
         if len(sys.argv) > 3: layer('bodies', read(sys.argv[3]), z)
-        for f in ('install.py', 'Install.bat', 'Uninstall.bat', 'README.md'): z.write(HERE / f, f)
+        for f in ('install.py', 'README.md'): z.write(HERE / f, f)
         z.write(HERE / 'minhook/LICENSE.txt', 'plugins/MinHook-LICENSE.txt'); z.writestr('VERSION', version)
         z.write(HERE / 'trails/EchoTrails.dll', 'plugins/EchoTrails.dll'); z.write(HERE / 'lobbies/EchoLobbies.dll', 'plugins/EchoLobbies.dll')
         z.writestr('plugins/EchoLobbies.txt', table)
@@ -61,4 +79,4 @@ if __name__ == '__main__':
         lib = Path(importlib.util.find_spec('zstandard').origin).parent
         for f in lib.rglob('*'):
             if f.is_file() and '__pycache__' not in f.parts: z.write(f, f'python/Lib/site-packages/zstandard/{f.relative_to(lib).as_posix()}')
-    p = HERE / 'dist/Echo2019Arena.zip'; print(p, p.stat().st_size >> 20, 'MB', hashlib.sha256(p.read_bytes()).hexdigest())
+    program(HERE / 'dist/payload.zip')

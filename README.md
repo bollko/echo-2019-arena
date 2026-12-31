@@ -9,7 +9,9 @@ or Meta.
 Only you see the changes. They change how the game looks, not how it plays.
 
 It installs straight into the normal, current Echo VR. You do not need a 2019 version of the game. If you do not like it,
-run `Uninstall.bat` and the game is back as it was.
+click **Uninstall** and the game is back as it was.
+
+![The installer window](setup/window.png)
 
 ## What is in it
 
@@ -18,34 +20,39 @@ run `Uninstall.bat` and the game is back as it was.
 - The helmet display
 - Goal effects, boost effect, shield effect and player trails
 - If you want them: the 2019 character bodies, for every player who wears the default Series-11 chassis, also in the
-  lobby. The installer asks.
+  lobby. Tick the box in the installer.
 
 ## Install
 
-1. Download `Echo2019Arena.zip` (about 280 MB) from the [latest release](../../releases/latest) and unzip it.
-2. Close Echo VR and run `Install.bat`. It finds the game through the Echo VR launcher, or asks for the folder.
-3. Answer whether you want the 2019 bodies. To change your mind later, run `Install.bat` again.
+1. Download [Echo2019Arena.exe](../../releases/latest/download/Echo2019Arena.exe) (about 280 MB).
+2. Close Echo VR, open the file and click **Install**. It finds your game by itself. If not, click **Change**.
+3. Open the Echo VR launcher, go to **Mods** and tick **Local plugins**.
 
-You need about 1 GB of free space. The installed files take about 260 MB, or 75 MB without the bodies. You can delete the
-unzipped folder afterwards, but keep it if you want to uninstall later.
+Windows may say it does not know this program, because the file is not signed. Click **More info**, then **Run anyway**.
+The source is in `setup`, `install.py`, `trails` and `lobbies`.
 
-After a game update or "Repair game files", run `Install.bat` again.
+You need about 1 GB of free space during the installation. To add or drop the 2019 bodies later, open the file again,
+change the box and click **Install again**. Do the same after a game update or "Repair game files".
 
 ## Plugins: trails, boost and stun
 
-The arena works without plugins. The files in the `plugins` folder add the rest:
+The arena itself shows without step 3. Two small plugins add the rest, and the installer puts them in place:
 
 - `EchoTrails.dll` keeps player trails attached after the first match, and runs the 2019 boost and stun effects.
 - `EchoLobbies.dll` with `EchoLobbies.txt` keeps EchoCombat's files from undoing parts of the look.
 
-Copy the three files into `bin\win10\plugins`, then tick **Local plugins** on the Mods page of the Echo VR launcher. That
-lets *any* DLL in that folder load, so only do it if you trust everything in there. The source of both is in this
-repository.
+**Local plugins** lets *any* DLL in `bin\win10\plugins` load, so only tick it if you trust everything in there. The source
+of both is in this repository.
+
+## Together with the 2019 summer lobby
+
+It works together with [Echo 2019 Summer Lobby](https://github.com/bollko/echo-2019-summer-lobby). Install the arena
+first, then the lobby. To change or remove the arena later, take the lobby out first.
 
 ## Uninstall
 
-Close Echo VR and run `Uninstall.bat`. It puts back the game's own file list and removes the added packages. None of the
-game's own packages is ever changed. If you copied the plugins, delete those three files from `bin\win10\plugins`.
+Close Echo VR, open the same file and click **Uninstall**. It puts back the game's own file list and removes the added packages. None of the
+game's own packages is ever changed. The plugins go too.
 
 If another mod changed the game's file list afterwards, the uninstaller stops and tells you to take that mod out first.
 
@@ -55,15 +62,14 @@ If another mod changed the game's file list afterwards, the uninstaller stops an
 - Players with another chassis than the default one keep today's body and stun effect.
 - The hands and feet have no trails, only the back.
 - The boards around the arena are blank. In 2019 they showed sponsor logos, which are left out on purpose.
-- The lobby itself is today's lobby.
 - The bodies cost some frame rate: a nearby player is drawn in more parts.
 - Other mods that change the arena cannot be installed at the same time.
-- Mod tools that rewrite the game's file list after this one can switch EchoCombat and event lobbies off. Running
-  `Install.bat` last avoids that.
+- Mod tools that rewrite the game's file list after this one can switch EchoCombat and event lobbies off. Installing
+  the arena last avoids that.
 
 ## Build
 
-`trails/b.cmd` and `lobbies/b.cmd` build the plugins (Visual Studio C++ tools). `build.py` packs a release from finished
+`trails/b.cmd` and `lobbies/b.cmd` build the plugins (Visual Studio C++ tools), `setup/b.cmd` the window (C# compiler of Windows). `build.py` packs a release from finished
 file sets, which are not in this repository.
 
 ## Credits

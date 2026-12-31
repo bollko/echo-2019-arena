@@ -7,3 +7,5 @@ obj/
 *.log
 __pycache__/
 readback.py
+*.exe
+*.obj
