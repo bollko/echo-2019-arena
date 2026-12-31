@@ -44,6 +44,7 @@ static class Program {
     static bool Summer(string g) { try { var t = Path.Combine(g, @"bin\win10\plugins\EchoLobbies.txt"); return !Ours(g) && File.Exists(t) && File.ReadAllText(t).Contains(" summer"); } catch (IOException) { return false; } }
     static bool MayWrite(string g) { try { var p = Path.Combine(g, Path.GetDirectoryName(Manifest), "write-test-" + Guid.NewGuid().ToString("N")); File.WriteAllText(p, ""); File.Delete(p); return true; } catch (UnauthorizedAccessException) { return false; } catch (IOException) { return true; } }
 
+    static string Note = "";      // what is left to do, from a line "!text" of install.py
     // Returns null when it worked, else what to tell the user.
     static string Work(bool remove, bool bodies, string game, Action<int, string> step) {
         var dir = Path.Combine(Path.GetTempPath(), "Echo2019Arena-" + Guid.NewGuid().ToString("N"));
@@ -61,8 +62,8 @@ static class Program {
             var s = new ProcessStartInfo(Path.Combine(dir, @"python\python.exe"), "-u \"" + Path.Combine(dir, "install.py") + "\" \"" + game.TrimEnd('\\') + "\"" + (remove ? " --remove" : bodies ? " --bodies" : "")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = dir };
             s.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8"; s.StandardErrorEncoding = s.StandardOutputEncoding = Encoding.UTF8;
             using (var p = Process.Start(s)) {
-                var err = new StringBuilder(); p.ErrorDataReceived += (_, e) => { if (e.Data != null) err.AppendLine(e.Data); }; p.BeginErrorReadLine(); string l;
-                while ((l = p.StandardOutput.ReadLine()) != null) { int k, v; if (l.StartsWith("@") && (k = l.IndexOf(' ')) > 0 && int.TryParse(l.Substring(1, k - 1), out v)) step(remove ? v : 45 + v * 55 / 100, l.Substring(k + 1)); }
+                var err = new StringBuilder(); Note = ""; p.ErrorDataReceived += (_, e) => { if (e.Data != null) err.AppendLine(e.Data); }; p.BeginErrorReadLine(); string l;
+                while ((l = p.StandardOutput.ReadLine()) != null) { int k, v; if (l.StartsWith("!")) Note = " " + l.Substring(1); if (l.StartsWith("@") && (k = l.IndexOf(' ')) > 0 && int.TryParse(l.Substring(1, k - 1), out v)) step(remove ? v : 45 + v * 55 / 100, l.Substring(k + 1)); }
                 p.WaitForExit(); if (p.ExitCode == 0) return null; var t = err.ToString().Trim();
                 if (t.Contains("PermissionError")) return "Windows did not allow a change in the game folder. Close Echo VR and its launcher, then try again.";
                 if (t.Contains("Traceback")) { var q = t.Split('\n'); return "Something went wrong: " + q[q.Length - 1].Trim(); } return t.Replace("\r\n", " "); }
@@ -72,7 +73,7 @@ static class Program {
     static T Get<T>(FrameworkElement r, string n) where T : class { return (T)r.FindName(n); }
 
     [STAThread] static int Main(string[] a) {
-        if (a.Length == 3 && a[0] == "--silent") { var r = Work(a[1] == "remove", a[1] == "bodies", a[2], (p, t) => Console.WriteLine(p + " " + t)); Console.WriteLine(r ?? "OK"); return r == null ? 0 : 1; }
+        if (a.Length == 3 && a[0] == "--silent") { var r = Work(a[1] == "remove", a[1] == "bodies", a[2], (p, t) => Console.WriteLine(p + " " + t)); Console.WriteLine(r ?? "OK" + Note); return r == null ? 0 : 1; }
         bool press = a.Length == 3 && a[0] == "--press"; if (press) a = new[] { a[2], a[1] };
         bool picture = a.Length > 2 && a[0] == "--picture", busy = false; var app = new Application();
         FrameworkElement ui; using (var x = Assembly.GetExecutingAssembly().GetManifestResourceStream("window.xaml")) ui = (FrameworkElement)XamlReader.Load(x);
@@ -82,7 +83,7 @@ static class Program {
             bool ours = game != null && Ours(game), foreign = game != null && Summer(game); bodies.IsEnabled = !busy && game != null && !foreign;
             folder.Text = game ?? "Echo VR not found"; folder.ToolTip = game; install.IsEnabled = !busy && game != null && !foreign; remove.IsEnabled = !busy && ours; change.IsEnabled = !busy; install.Content = ours ? "Install again" : "Install";
             status.Text = text ?? (game == null ? "Echo VR was not found. Click Change and pick your Echo VR folder." : foreign ? "This Echo VR has the summer lobby without the arena. Take the summer lobby out, install the arena, then the lobby again." : ours ? "The 2019 arena is installed." : "Brings back the summer 2019 arena. Close Echo VR, then click Install."); };
-        Action<bool> finished = removed => { bar.Visibility = Visibility.Hidden; if (!removed) { bar.Visibility = Visibility.Collapsed; next.Visibility = Visibility.Visible; next.Margin = new Thickness(0, 20, 0, 0); } show(removed ? "The 2019 arena is out. Your game is as it was before." : "Installed."); };
+        Action<bool> finished = removed => { bar.Visibility = Visibility.Hidden; if (!removed) { bar.Visibility = Visibility.Collapsed; next.Visibility = Visibility.Visible; next.Margin = new Thickness(0, 20, 0, 0); } show(removed ? "The 2019 arena is out." + Note : "Installed." + Note); };
         bodies.IsChecked = game != null && Bodies(game); show(null);
         if (picture) {
             if (a.Length > 3 && a[3] == "done") finished(false); if (a.Length > 3 && a[3] == "busy") { busy = true; show("Copying files"); bar.Visibility = Visibility.Visible; bar.Value = 62; }

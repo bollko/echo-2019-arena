@@ -53,11 +53,12 @@ def program(payload):      # the window, the zip, its length and a mark (setup/s
 
 
 if __name__ == '__main__' and sys.argv[2] == '--data':
-    new = {'install.py': HERE / 'install.py', 'README.md': HERE / 'README.md', 'plugins/EchoLobbies.dll': HERE / 'lobbies/EchoLobbies.dll'}
+    new = {'install.py': HERE / 'install.py', 'filelist.py': HERE / 'filelist.py', 'README.md': HERE / 'README.md', 'plugins/EchoLobbies.dll': HERE / 'lobbies/EchoLobbies.dll'}
     with zipfile.ZipFile(sys.argv[3]) as old, zipfile.ZipFile(HERE / 'dist/payload.zip', 'w', zipfile.ZIP_DEFLATED) as z:
         for i in old.infolist():
             if i.filename.endswith('.bat'): continue
             z.writestr(i.filename, new[i.filename].read_bytes() if i.filename in new else sys.argv[1] if i.filename == 'VERSION' else old.read(i), i.compress_type)
+        if 'filelist.py' not in old.namelist(): z.write(new['filelist.py'], 'filelist.py')
     program(HERE / 'dist/payload.zip')
 elif __name__ == '__main__':
     version, arena = sys.argv[1], read(sys.argv[2]); no_logos(arena)
@@ -69,7 +70,7 @@ elif __name__ == '__main__':
     with zipfile.ZipFile(HERE / 'dist/payload.zip', 'w', zipfile.ZIP_DEFLATED) as z:
         layer('arena', arena, z)
         if len(sys.argv) > 3: layer('bodies', read(sys.argv[3]), z)
-        for f in ('install.py', 'README.md'): z.write(HERE / f, f)
+        for f in ('install.py', 'filelist.py', 'README.md'): z.write(HERE / f, f)
         z.write(HERE / 'minhook/LICENSE.txt', 'plugins/MinHook-LICENSE.txt'); z.writestr('VERSION', version)
         z.write(HERE / 'trails/EchoTrails.dll', 'plugins/EchoTrails.dll'); z.write(HERE / 'lobbies/EchoLobbies.dll', 'plugins/EchoLobbies.dll')
         z.writestr('plugins/EchoLobbies.txt', table)

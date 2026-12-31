@@ -6,16 +6,17 @@
 One package file is added next to the game's own, and the game's list of files (the manifest) points at it. The list
 from before is kept beside it. Nothing the game shipped with is changed.
 """
-import hashlib, json, os, shutil, struct, subprocess, sys
+import hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
-import zstandard
 
 HERE = Path(__file__).resolve().parent
-NAME = '48037dc70b0ecab2'
-DATA = Path('_data/5932408047/rad15/win10')
-STOCK_PACKAGES = 3
-ARENA = 0x576ed3f8428ebc4b
+sys.path.insert(0, str(HERE))
+from filelist import NAME, STOCK_PACKAGES, Manifest, delete, drop_packages, stop, without_tablet_copies, write
 
+DATA = Path('_data/5932408047/rad15/win10')
+ARENA = 0x576ed3f8428ebc4b
+SIZES = 77694005, 199786686      # our packages up to 1.2.0, which did not note them
+REPAIR = '!Tablet mod: open its installer and click Repair to get its extras back.'
 
 PLUGINS = ('EchoLobbies.dll', 'EchoLobbies.txt', 'EchoTrails.dll')
 # those files as 1.0.0 and 1.1.0 shipped them, for people to copy by hand: ours to replace and to delete
@@ -23,57 +24,14 @@ EARLIER = {'3d62465777194497ca260137c9a1aa8fbc37d1adb9a6393eca2ab92818b5fb90', '
            '3117f25a4453ab39e68aafcb63f930bb2d081f5d1ebe6a79f7f03adc99eb9154', 'd539536b26e5c2db0cc0378d49af518ad18abdc8f6b3310d20b889ecc2794c24'}
 
 
-def stop(text): sys.exit(f'\n{text}\nNothing was changed.')
-
-
 def step(percent, text): print(f'@{percent} {text}', flush=True)      # the installer window shows these
 
 
-class Manifest:
-    """Header, rows (32 bytes: type, name, frame, offset, size, -), infos (40 bytes), frames (16 bytes: package, offset, packed, size)."""
-    def __init__(self, path):
-        d = Path(path).read_bytes()
-        if d[:4] != b'ZSTD': stop('The game\'s file list has an unknown format.')
-        raw = zstandard.ZstdDecompressor().decompress(d[24:], struct.unpack_from('<Q', d, 8)[0])
-        n, i, f = (struct.unpack_from('<Q', raw, o + 0x20)[0] for o in (0x10, 0x50, 0x90))
-        if n != i or 0xC0 + 72 * n + 16 * f != len(raw): stop('The game\'s file list has an unknown layout.')
-        self.head = bytearray(raw[:0xC0])
-        self.rows = [bytearray(raw[o:o + 32]) for o in range(0xC0, 0xC0 + 32 * n, 32)]
-        self.infos = [raw[o:o + 40] for o in range(0xC0 + 32 * n, 0xC0 + 72 * n, 40)]
-        self.frames = [struct.unpack_from('<4I', raw, o) for o in range(0xC0 + 72 * n, len(raw), 16)]
-        self.packages = struct.unpack_from('<I', raw)[0]
-        self.at = {struct.unpack_from('<QQ', r): k for k, r in enumerate(self.rows)}
-        self.first = {}
-        for k, r in enumerate(self.rows): self.first.setdefault(bytes(r[:8]), k)
-
-    def add_layer(self, layer):
-        base = len(self.frames)
-        self.frames += [(self.packages, *f) for f in layer['frames']]
-        for t, n, frame, offset, size in layer['rows']:
-            key = int(t, 16), int(n, 16)
-            if key not in self.at:
-                like = self.first[struct.pack('<Q', key[0])]
-                self.at[key] = len(self.rows)
-                self.rows.append(bytearray(struct.pack('<QQ', *key) + bytes(12) + self.rows[like][28:]))
-                self.infos.append(struct.pack('<QQ', *key) + self.infos[like][16:])
-            struct.pack_into('<III', self.rows[self.at[key]], 16, base + frame, offset, size)
-        self.packages += 1
-
-    def save(self, path):
-        # An end record per package, then a zero record: evr-runtime leaves EchoCombat and event lobbies off without them.
-        ends = [0] * self.packages
-        for p, offset, packed, size in self.frames:
-            if size: ends[p] = max(ends[p], offset + packed)
-        frames = self.frames + [(p, e, 0, 0) for p, e in enumerate(ends)] + [(0, 0, 0, 0)]
-        struct.pack_into('<I', self.head, 0, self.packages)
-        for o, count, size in ((0x10, len(self.rows), 32), (0x50, len(self.infos), 40), (0x90, len(frames), 16)):
-            struct.pack_into('<Q', self.head, o, count * size)
-            struct.pack_into('<QQ', self.head, o + 0x20, count, count)
-        raw = b''.join([bytes(self.head), *map(bytes, self.rows), *self.infos, *(struct.pack('<4I', *f) for f in frames)])
-        packed = zstandard.ZstdCompressor(level=9).compress(raw)
-        tmp = Path(str(path) + '.tmp')
-        tmp.write_bytes(struct.pack('<4sIQQ', b'ZSTD', 16, len(raw), len(packed)) + packed)
-        os.replace(tmp, path)
+def add_layer(m, layer):
+    base = len(m.frames)
+    m.frames += [(m.packages, *f) for f in layer['frames']]
+    for t, n, frame, offset, size in layer['rows']: m.put((int(t, 16), int(n, 16)), base + frame, offset, size)
+    m.packages += 1
 
 
 def find_game(given):
@@ -102,32 +60,38 @@ def main():
     print(f'Echo VR: {game}')
     if b'echovr.exe' in subprocess.run(['tasklist'], capture_output=True).stdout.lower(): stop('Close Echo VR first.')
     old = json.loads(note.read_text()) if note.exists() else None
-    if old and old['md5'] != md5(live):
-        stop('Another mod or an update changed the game\'s files after the 2019 arena went in.\nTake that mod out first (or use the launcher\'s "Repair game files" and delete ' + note.name + ').')
+    if Path(f'{live}.2019-summer-lobby').exists() and (not old or old['md5'] != md5(live)):
+        stop('The summer lobby is installed. Take it out first, ' + ('then the arena.' if '--remove' in args else 'install the arena, then install the lobby again.'))
+    changed = bool(old) and old['md5'] != md5(live)     # another mod came after us: only our own rows go, its changes stay
+    mine = {n for n in old['packages'] if package(n).exists() and package(n).stat().st_size in old.get('sizes', SIZES)} if old else set()
+    start = base.read_bytes() if old and not changed else live.read_bytes()
+    if '--remove' in args and old and not changed: extras, numbers = [], set()
+    else: start, extras, numbers = without_tablet_copies(live, start, package)
+    m = Manifest(start)
+    if changed: m.take_out(mine, Manifest(base.read_bytes()))
     if '--remove' in args:
         if not old: stop('The 2019 arena is not installed.')
         step(30, 'Putting the game back')
-        shutil.copy2(base, live)
+        if changed: m.save(live)
+        else: write(live, start)
         note.unlink()
-        for n in old['packages']: package(n).unlink(missing_ok=True)
+        delete(extras)
+        drop_packages(mine | numbers, m.packages, package)
         for f in PLUGINS:
             if (kept / f).exists(): shutil.copy2(kept / f, plugins / f)
             elif (plugins / f).exists() and ('folder' in old or sha(plugins / f) in EARLIER): (plugins / f).unlink()
-        if old.get('folder') and not any(plugins.iterdir()): plugins.rmdir()
+        if old.get('folder') and plugins.exists() and not any(plugins.iterdir()): plugins.rmdir()
         shutil.rmtree(kept, ignore_errors=True)
         base.unlink()
-        return print('\nThe 2019 arena is out; the game is as it was before.')
+        if extras: print(REPAIR)
+        return print('\nThe 2019 arena is out.')
     layers = ['arena']
     if (HERE / 'data/bodies.json').exists() and '--bodies' in args: layers.append('bodies')
-    if not old and Path(f'{live}.2019-summer-lobby').exists(): stop('The summer lobby is installed. Take it out first, install the arena, then install the lobby again.')
     step(5, 'Reading the game\'s file list')
-    m = Manifest(base if old else live)
-    if any(k[1] == ARENA and m.frames[struct.unpack_from('<I', m.rows[i], 16)[0]][0] >= STOCK_PACKAGES for k, i in m.at.items()):
-        stop('Another mod already changes the arena. Take it out first.')
+    if any(k[1] == ARENA and m.package_of(k) >= STOCK_PACKAGES for k in m.at): stop('Another mod already changes the arena. Take it out first.')
+    count = m.packages
+    m.skip_files(package, mine | numbers)
     first = m.packages
-    if not old:
-        for i in range(len(layers)):
-            if package(first + i).exists(): stop(f'{package(first + i).name} already exists but the game does not use it. Move it away first.')
     step(20, 'Checking the files')
     todo = []
     for name in layers:
@@ -135,9 +99,16 @@ def main():
         file = HERE / f'data/{name}.pkg'
         if hashlib.sha256(file.read_bytes()).hexdigest() != layer['sha256']: stop(f'{file.name} is damaged: download the mod again.')
         todo.append((file, package(m.packages)))
-        m.add_layer(layer)
+        add_layer(m, layer)
     if shutil.disk_usage(game).free < 2 * sum(f.stat().st_size for f, _ in todo): stop('Not enough free disk space.')
-    if not old: shutil.copy2(live, base)
+    if changed:                                        # the list without us, other mods' changes included
+        bare = Manifest(start)
+        bare.take_out(mine, Manifest(base.read_bytes()))
+        bare.save(live)
+        write(base, live.read_bytes())
+    else: write(base, start); write(live, start)
+    delete(extras)
+    drop_packages(mine | numbers, count, package)
     folder = old['folder'] if old and 'folder' in old else not plugins.exists()
     if not (old and 'folder' in old):                  # the first time this installer places the plugins itself
         shutil.rmtree(kept, ignore_errors=True)
@@ -154,8 +125,8 @@ def main():
     if lines: table.write_text(table.read_text().rstrip('\n') + '\n' + '\n'.join(lines) + '\n')
     step(75, 'Saving')
     m.save(live)
-    note.write_text(json.dumps({'packages': [first + i for i in range(len(layers))], 'md5': md5(live), 'bodies': 'bodies' in layers, 'folder': folder}))
-    for n in set(old['packages']) - set(range(first, first + len(layers))) if old else (): package(n).unlink(missing_ok=True)
+    note.write_text(json.dumps({'packages': [first + i for i in range(len(layers))], 'md5': md5(live), 'bodies': 'bodies' in layers, 'folder': folder, 'sizes': [f.stat().st_size for f, _ in todo]}))
+    if extras: print(REPAIR)
     print(f'\nInstalled: {" and ".join(layers)}.')
 
 
